@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -32,7 +33,8 @@ func TestAllowWriteOriginBehindGateway(t *testing.T) {
 			if tt.site != "" {
 				r.Header.Set("Sec-Fetch-Site", tt.site)
 			}
-			if got := allowWriteOrigin(r, tt.dev); got != tt.allowed {
+			server := &Server{dev: tt.dev}
+			if got := server.allowWriteOrigin(r); got != tt.allowed {
 				t.Fatalf("allowed=%v want=%v", got, tt.allowed)
 			}
 		})
@@ -64,5 +66,49 @@ func TestServeOriginAndAdminEnforcement(t *testing.T) {
 	}
 	if got := mk("https://nas.example", "same-origin", "1", "false"); got != http.StatusForbidden {
 		t.Fatalf("non-admin %d", got)
+	}
+}
+
+func TestDownloadThroughPlainHTTPGateway(t *testing.T) {
+	store, err := newStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{root: "/app/quarkdrive", web: "../frontend", store: store}
+	page := httptest.NewRequest("GET", s.root+"/", nil)
+	page.Header.Set("X-Trim-Userid", "42")
+	page.Header.Set("X-Trim-Isadmin", "true")
+	w := httptest.NewRecorder()
+	s.serve(w, page)
+	match := regexp.MustCompile(`id="quarkdrive-page" content="([a-f0-9]+)"`).FindStringSubmatch(w.Body.String())
+	if len(match) != 2 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("missing private page token")
+	}
+	for _, tc := range []struct {
+		name, user, admin, site, token, marker string
+		want                                   int
+	}{
+		{"same page", "42", "true", "", match[1], "1", 400},
+		{"missing token", "42", "true", "", "", "1", 403},
+		{"wrong user", "99", "true", "", match[1], "1", 403},
+		{"cross-site", "42", "true", "cross-site", match[1], "1", 403},
+		{"same-site", "42", "true", "same-site", match[1], "1", 403},
+		{"non-admin", "42", "false", "", match[1], "1", 403},
+		{"missing marker", "42", "true", "", match[1], "", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "http://unix-gateway"+s.root+"/api/v1/tasks", strings.NewReader("{}"))
+			req.Header.Set("Origin", "http://192.168.1.10:5666")
+			req.Header.Set("X-Trim-Userid", tc.user)
+			req.Header.Set("X-Trim-Isadmin", tc.admin)
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+			req.Header.Set("X-QuarkDrive-Page", tc.token)
+			req.Header.Set("X-QuarkDrive-Request", tc.marker)
+			w := httptest.NewRecorder()
+			s.serve(w, req)
+			if w.Code != tc.want || (tc.want == 400 && !strings.Contains(w.Body.String(), "未知文件来源")) {
+				t.Fatalf("response %d %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }

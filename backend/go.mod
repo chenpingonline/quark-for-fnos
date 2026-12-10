@@ -1,5 +1,5 @@
 module quarkdrive/backend
 
-go 1.23
+go 1.26.10
 
-require golang.org/x/sys v0.30.0
+require golang.org/x/sys v0.44.0

@@ -33,8 +33,9 @@ func TestReferencedUIAssetsAreServed(t *testing.T) {
 	if len(refs) == 0 {
 		t.Fatal("no frontend assets found")
 	}
-	// Module dependencies are fetched separately by browsers and need routes too.
-	bridge, err := os.ReadFile(filepath.Join(web, "assets", "fnos-theme.js"))
+	// Theme and directory actions share a host module; its SDK dependency needs routes too.
+	refs = append(refs, [][]byte{nil, []byte("./assets/fnos-host.js")})
+	bridge, err := os.ReadFile(filepath.Join(web, "assets", "fnos-host.js"))
 	if err != nil {
 		t.Fatal(err)
 	}

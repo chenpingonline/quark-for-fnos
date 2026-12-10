@@ -34,3 +34,12 @@ test('new navigation discards old results and stops requesting further pages',as
 test('a later request failure rejects the list instead of returning only the first page',async()=>{
   await assert.rejects(collectPages(async page=>{if(page>1)throw Error('连接失败');return {files:files(0,100),total:150}}),/连接失败/);
 });
+
+test('publishes a usable first batch before the next page finishes',async()=>{
+ let release;const seen=[];
+ const pending=collectPages(async page=>page===1?{files:files(0,100),total:150}:new Promise(r=>release=r),{onProgress:(count,total,batch)=>seen.push({count,total,batch})});
+ await new Promise(r=>setImmediate(r));
+ assert.equal(seen.length,1);assert.equal(seen[0].batch.length,100);
+ release({files:files(100,50),total:150});assert.equal((await pending).length,150);
+ assert.equal(seen[0].batch.length,100,'first snapshot must stay stable');
+});

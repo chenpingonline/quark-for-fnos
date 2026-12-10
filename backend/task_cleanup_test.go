@@ -236,9 +236,9 @@ func TestCleanupMissingFilesAndLegacyDestination(t *testing.T) {
 
 func TestTaskCleanupEndpointDeletesFilesOnlyWhenRequested(t *testing.T) {
 	root := cleanupTestRoot(t)
-	t.Setenv("QUARKDRIVE_DOWNLOAD_DIR", root)
+	t.Setenv("QUARKDRIVE_DOWNLOAD_DIR", "")
 	t.Setenv("TRIM_DATA_SHARE_PATHS", "")
-	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "")
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", root)
 	store, err := newStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

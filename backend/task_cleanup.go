@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -110,7 +111,21 @@ func (e *Engine) cleanupTasks(ids []string, deleteFiles bool, allowed []string) 
 			result.Skipped++
 			continue
 		}
-		if deleteFiles {
+		if t.Kind == "upload" {
+			path, err := uploadCachePath(e.store, t.ID)
+			if err == nil {
+				err = os.Remove(path)
+				if errors.Is(err, os.ErrNotExist) {
+					err = nil
+				}
+			}
+			if err != nil {
+				kept = append(kept, t)
+				result.Failures = append(result.Failures, cleanupFailure{ID: t.ID, Message: "无法清理上传缓存，记录已保留"})
+				continue
+			}
+		}
+		if deleteFiles && t.Kind != "upload" {
 			root := t.Destination
 			if root == "" {
 				root = e.store.state.Settings.DownloadDir

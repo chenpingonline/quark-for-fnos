@@ -29,6 +29,7 @@ type Quark struct {
 	store    *Store
 	client   *http.Client
 	mu       sync.Mutex
+	uploadMu sync.Mutex
 	qr       map[string]*QRSession
 	previews map[string]*SharePreview
 }

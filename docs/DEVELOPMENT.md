@@ -7,7 +7,7 @@
 
 前端为自包含 **HTML / CSS / JavaScript**，后端使用 **Go**，通过 HTTP API 通信。任务界面每秒轮询；应用状态使用原子写入的 JSON，目前未使用 Vue、SQLite 或 WebSocket。
 
-构建需要 Go 1.23+、Node.js（检查前端）、Python 3、bash 与官方 fnpack；这些开发工具不需要安装到运行应用的 NAS 中。
+构建需要 Go 1.26.10（构建/检查脚本按 `backend/go.mod` 固定工具链）、Node.js（检查前端）、Python 3、bash 与官方 fnpack；这些开发工具不需要安装到运行应用的 NAS 中。
 
 以下构建命令在仓库根目录执行。
 

@@ -26,6 +26,7 @@ for arch in amd64 arm64; do
   if [[ "$arch" = arm64 ]]; then platform=arm; label=arm64; fi
   mkdir -p "$stage/app/bin" "$stage/app/www"
   cp "$ROOT/build/bin/quarkdrive-$arch" "$stage/app/bin/quarkdrive"
+  cp "$ROOT/build/bin/quarkdrive-updater-$arch" "$stage/app/bin/quarkdrive-updater"
   cp -a "$ROOT/frontend/." "$stage/app/www/"
   python3 - "$stage" "$VERSION" "$platform" <<'PY'
 import re,sys
@@ -36,7 +37,7 @@ p=stage/'app/www/index.html';source=p.read_text()
 assert '版本 开发预览' in source, 'Frontend version marker missing'
 p.write_text(source.replace('版本 开发预览','版本 v'+sys.argv[2]))
 PY
-  chmod 755 "$stage/app/bin/quarkdrive" "$stage"/cmd/*
+  chmod 755 "$stage/app/bin/quarkdrive-updater" "$stage/app/bin/quarkdrive" "$stage"/cmd/*
   (cd "$stage" && "$FNPACK_BIN" build) 2>&1 | tee "$ROOT/build/fnpack-$VERSION-$arch.log"
   [[ -f "$stage/quarkdrive.fpk" ]] || { echo 'fnpack output missing' >&2; exit 1; }
   python3 "$ROOT/scripts/audit-fpk.py" "$stage/quarkdrive.fpk" --fnpack "$FNPACK_BIN" --report "$ROOT/dist/audit-$VERSION-$label.json"

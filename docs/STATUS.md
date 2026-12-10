@@ -64,3 +64,11 @@ Do not describe this release as a production-certified fnOS app or as guaranteed
 - 会员图标复用夸克官方分享页的原始 VIP/SVIP/SVIP+ PNG，并记录来源、等级映射及 SHA-256。EXP_VIP 与 EXP_SVIP 按官方枚举分别显示 VIP/SVIP 徽标，取消未经确认的 EXP_SVIP → 88VIP 推断；普通/未知类型不显示付费徽标。
 
 - 修复删除 NAS 文件时对上级目录额外要求列目录权限的问题：Linux 使用 O_PATH 逐级打开路径，保留不跟随符号链接与 unlinkat 删除权限校验。非 root Linux 容器中已先复现原始 permission denied，再验证允许穿过但不可列出的父目录可正常清理；缺少删除权限时仍拒绝删除。真实 fnOS 目录 ACL 待设备复验。
+
+## v0.1.24：应用检查更新与原位升级
+
+- 设置 → 关于应用已接入检查更新、发布说明、测试版标识、确认升级和断线后的进度恢复。
+- `scripts/check.sh` 通过：Go race/vet、38 项 Node 测试、4 项 Python 包装测试和源码契约审计。Linux x86_64/ARM64 的主程序与升级程序均可编译；Linux ARM64 `govulncheck ./...` 未发现漏洞。
+- ARM64 Linux 容器验证通过：特权 helper 的目录/套接字权限、Web 非 root UID、gateway socket 链接、可写 updater 父目录拒绝执行、服务重启保留状态、无关 PID 保护。systemd 使用测试替身，不能作为真实 systemd/应用中心升级验证。
+- Computer Use 已验证本地模拟的更新说明、取消/确认、安装进度、按钮防重、完成版本与重新加载入口。模拟版本 0.1.20 不是已发布版本的证据。
+- v0.1.24 的 x86_64 和 ARM64 FPK 通过 Linux 容器启动回归，覆盖旧用户拥有的数据、不可写的旧日志和重启后保留数据。首次启用应用内更新需通过应用中心手动安装。真实 fnOS 上的 v0.1.24 启动与应用内原位升级仍待验收。

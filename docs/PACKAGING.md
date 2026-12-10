@@ -10,7 +10,7 @@
 ./scripts/verify-fpk.sh dist/QuarkDrive_*.fpk
 ```
 
-Builds require Go 1.23+, Node.js for frontend checks, Python 3 for metadata/audit, and official fnpack. Runtime packages require none of Node, Python, Docker or external aria2. An explicit `FNPACK=/absolute/path/to/fnpack` may select a separately installed official tool. The bootstrap records its official HTTPS source and locally calculated SHA-256, not a vendor-published signature.
+Builds select the audited Go version in `backend/go.mod` and require Node.js for frontend checks, Python 3 for metadata/audit, and official fnpack. Runtime packages require none of Node, Python, Docker or external aria2. An explicit `FNPACK=/absolute/path/to/fnpack` may select a separately installed official tool. The bootstrap records its official HTTPS source and locally calculated SHA-256, not a vendor-published signature.
 
 - `.tools/`: development-only fnpack cache and download provenance.
 - `build/bin/`: Linux amd64/arm64 binaries.
@@ -40,3 +40,9 @@ Official references: [fnpack](https://developer.fnnas.com/docs/cli/fnpack), [man
 ## Linux lifecycle regression check
 
 `tests/fnos-lifecycle.sh /absolute/path/to/build/staging/arm64` runs against a built stage on Linux. Run as a non-root user in an isolated test environment: it creates its own temporary app/data directories and tests the real binary/socket, symlink installation path, repeated start, stop/restart, data retention, unrelated PID safety and missing-share error. The current local ARM64 container check passed; real fnOS and native x86_64 lifecycle acceptance remain separate.
+
+### Unreleased updater integration
+
+Builds include native `quarkdrive` and `quarkdrive-updater` binaries for each architecture. Root lifecycle `cmd/main` prepares the socket link and updater daemon, then invokes `cmd/service` as the unchanged package account. `tests/fnos-lifecycle.sh` exercises this non-root service. `tests/fnos-root-lifecycle.sh` additionally runs only inside a disposable root container with fake systemd commands; it verifies privilege separation and filesystem protections, not real systemd or fnOS upgrades. The separate worker must survive app stop and is never stopped by the app lifecycle.
+
+Before the next installable delivery, bump the manifest patch version and move the Unreleased changelog entry to that version. No new FPK was produced for this source change. GitHub release assets must retain the standard architecture names and expose a `sha256:` digest for one-click upgrades.

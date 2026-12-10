@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,12 +26,13 @@ import (
 var appVersion = "development"
 
 type Server struct {
-	store  *Store
-	quark  *Quark
-	engine *Engine
-	web    string
-	dev    bool
-	root   string
+	uploadIdleTimeout time.Duration
+	store             *Store
+	quark             *Quark
+	engine            *Engine
+	web               string
+	dev               bool
+	root              string
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -54,13 +58,14 @@ func (s *Server) admin(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("X-Trim-Isadmin"), "true") && r.Header.Get("X-Trim-Userid") != ""
 }
 
-// allowWriteOrigin checks browser-controlled Fetch Metadata before checking
-// Origin. fnOS forwards requests through a Unix socket and may rewrite Host;
-// modern browsers still send Sec-Fetch-Site: same-origin for a fetch made by
-// the application itself. Never turn this into an unconditional Origin bypass.
-// Non-browser clients also need the gateway administrator identity and the
-// application-only request header enforced separately by serve().
-func allowWriteOrigin(r *http.Request, dev bool) bool {
+// Use the installation key so an open page survives a service restart.
+func (s *Server) pageToken(r *http.Request) string {
+	mac := hmac.New(sha256.New, s.store.key)
+	mac.Write([]byte("quarkdrive/csrf/v1\x00" + r.Header.Get("X-Trim-Userid")))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) allowWriteOrigin(r *http.Request) bool {
 	site := strings.TrimSpace(strings.ToLower(r.Header.Get("Sec-Fetch-Site")))
 	if site != "" && site != "same-origin" {
 		return false
@@ -79,9 +84,16 @@ func allowWriteOrigin(r *http.Request, dev bool) bool {
 		return true
 	}
 	// The proxy-facing r.Host may be localhost or an internal gateway name.
-	// Only a browser-asserted same-origin fetch may bridge that difference,
-	// and only when served exclusively through the fnOS Unix-socket gateway.
-	return !dev && site == "same-origin"
+	// Plain HTTP LAN pages can omit Fetch Metadata. In that case require proof
+	// that the caller could read this administrator's application page.
+	if s.dev {
+		return false
+	}
+	if site == "same-origin" {
+		return true
+	}
+	token := r.Header.Get("X-QuarkDrive-Page")
+	return token != "" && hmac.Equal([]byte(token), []byte(s.pageToken(r)))
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
@@ -97,10 +109,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "" || path == "/" {
-		http.ServeFile(w, r, filepath.Join(s.web, "index.html"))
+		html, err := os.ReadFile(filepath.Join(s.web, "index.html"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		token := ""
+		if s.admin(r) {
+			token = s.pageToken(r)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, strings.Replace(string(html), "__QUARKDRIVE_PAGE_TOKEN__", token, 1))
 		return
 	}
-	if path == "/assets/membership/vip.png" || path == "/assets/membership/svip.png" || path == "/assets/membership/zvip.png" || path == "/assets/app.js" || path == "/assets/app.css" || path == "/assets/qr.js" || path == "/assets/theme.js" || path == "/assets/file-pages.js" || path == "/assets/fnos-theme.js" || path == "/vendor/trim-web-app.js" {
+	if path == "/assets/membership/vip.png" || path == "/assets/membership/svip.png" || path == "/assets/membership/zvip.png" || path == "/assets/app.js" || path == "/assets/app-updates.js" || path == "/assets/app.css" || path == "/assets/qr.js" || path == "/assets/theme.js" || path == "/assets/file-pages.js" || path == "/assets/fnos-theme.js" || path == "/assets/fnos-host.js" || path == "/vendor/trim-web-app.js" {
 		http.ServeFile(w, r, filepath.Join(s.web, strings.TrimPrefix(path, "/")))
 		return
 	}
@@ -113,7 +136,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
-		if !allowWriteOrigin(r, s.dev) {
+		if !s.allowWriteOrigin(r) {
 			errorReply(w, 403, errors.New("请求来源不匹配：请从飞牛应用入口打开，勿跨域调用"))
 			return
 		}
@@ -124,6 +147,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	sub := strings.TrimPrefix(path, "/api/v1/")
 	switch {
+	case sub == "app/check-update" || sub == "app/update-status" || sub == "app/update":
+		s.appUpdate(w, r, sub)
 	case sub == "health" && r.Method == "GET":
 		reply(w, 200, map[string]any{"ok": true, "version": appVersion, "mode": map[bool]string{true: "development", false: "fnos"}[s.dev]})
 	case sub == "auth/account" && r.Method == "GET":
@@ -160,6 +185,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			reply(w, 200, v)
 		}
+	case sub == "files/upload" && r.Method == "POST":
+		s.uploadDriveFile(w, r)
+	case sub == "files/delete" && r.Method == "POST":
+		s.deleteDriveFiles(w, r)
 	case sub == "files" && r.Method == "GET":
 		v, e := s.quark.list(r.Context(), r.URL.Query().Get("parent"), pageArg(r))
 		if e != nil {
@@ -213,6 +242,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			reply(w, 200, v)
 		}
+	case sub == "settings/runtime" && r.Method == "GET":
+		reply(w, 200, map[string]any{"concurrent": cap(s.engine.slots)})
 	case sub == "settings" && r.Method == "GET":
 		p := s.store.snapshot()
 		reply(w, 200, p.Settings)
@@ -251,7 +282,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			reply(w, 200, x)
 		}
 	case sub == "storage/locations" && r.Method == "GET":
-		dirs := authorizedLocations(s.dev)
+		dirs, err := readAuthorizedLocations(s.dev)
+		if err != nil {
+			errorReply(w, 502, err)
+			return
+		}
 		arr := make([]map[string]string, 0, len(dirs))
 		for i, path := range dirs {
 			arr = append(arr, map[string]string{"id": strconv.Itoa(i), "name": filepath.Base(path), "path": path})
@@ -325,7 +360,7 @@ func (s *Server) createTasks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	base := s.store.snapshot().Settings.DownloadDir
-	if base == "" {
+	if base == "" || !locationAllowed(base, authorizedLocations(s.dev)) {
 		errorReply(w, 400, errors.New("尚未授权下载目录"))
 		return
 	}
@@ -525,6 +560,12 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, parts []stri
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--check-socket-peer" {
+		if len(os.Args) != 4 || !socketPeerMatches(os.Args[2], os.Args[3]) {
+			os.Exit(1)
+		}
+		return
+	}
 	data := os.Getenv("QUARKDRIVE_DATA_DIR")
 	if data == "" {
 		data = "./data"
@@ -535,29 +576,21 @@ func main() {
 	}
 	store, err := newStore(data)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("启动失败：读取应用数据：%v", err)
 	}
 	root := "/app/quarkdrive"
 	dev := os.Getenv("QUARKDRIVE_DEV") == "1"
+	if !dev && os.Geteuid() == 0 {
+		log.Fatal("启动失败：网页服务需要以 quarkdrive 用户运行")
+	}
 	if dev {
 		root = ""
 	}
-	shared := os.Getenv("QUARKDRIVE_DOWNLOAD_DIR")
-	if shared != "" {
-		// Initialize the default only once. Do not overwrite an authorized
-		// directory selected by the user every time the service restarts.
-		p := store.snapshot()
-		allowed := false
-		for _, loc := range authorizedLocations(dev) {
-			if loc == p.Settings.DownloadDir {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			_ = store.mutate(func(p *Persistent) error { p.Settings.DownloadDir = shared; return nil })
-		}
-	} else if dev && store.snapshot().Settings.DownloadDir == "" {
+	// A package-owned data-share is not a user-selected download location.
+	if current := store.snapshot().Settings.DownloadDir; current != "" && applicationPath(current) {
+		_ = store.mutate(func(p *Persistent) error { p.Settings.DownloadDir = ""; return nil })
+	}
+	if dev && store.snapshot().Settings.DownloadDir == "" {
 		dir, _ := filepath.Abs("./downloads")
 		_ = os.MkdirAll(dir, 0750)
 		_ = store.mutate(func(p *Persistent) error { p.Settings.DownloadDir = dir; return nil })
@@ -582,7 +615,7 @@ func main() {
 		}
 	}
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("启动失败：创建监听接口：%v", err)
 	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	en.start()
@@ -610,6 +643,8 @@ func publicTasks(tasks []*Task) []*Task {
 	result := make([]*Task, 0, len(tasks))
 	for _, t := range tasks {
 		cp := *t
+		cp.UploadMD5 = ""
+		cp.UploadSHA1 = ""
 		cp.ShareToken = ""
 		cp.ShareFileToken = ""
 		result = append(result, &cp)
@@ -617,24 +652,69 @@ func publicTasks(tasks []*Task) []*Task {
 	return result
 }
 
+// Only administrator-granted paths are download choices. Package shares and
+// QUARKDRIVE_DOWNLOAD_DIR are internal resources, never evidence of consent.
 func authorizedLocations(dev bool) []string {
+	paths, _ := readAuthorizedLocations(dev)
+	return paths
+}
+
+func readAuthorizedLocations(dev bool) ([]string, error) {
+	parts := strings.Split(os.Getenv("TRIM_DATA_ACCESSIBLE_PATHS"), ":")
+	if !dev {
+		if token := strings.TrimSpace(os.Getenv("TRIM_API_TOKEN")); token != "" {
+			var err error
+			parts, err = queryDownloadLocations(authorizationClient, token)
+			if err != nil {
+				return nil, err
+			} // Never restore stale grants after an API failure.
+		} else if _, err := os.Stat(authorizationSocket); !errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New("无法查询飞牛最新授权目录：缺少应用 API token，请检查应用安装及接口授权")
+		}
+	}
 	var paths []string
 	seen := map[string]bool{}
-	for _, v := range []string{os.Getenv("QUARKDRIVE_DOWNLOAD_DIR"), os.Getenv("TRIM_DATA_SHARE_PATHS"), os.Getenv("TRIM_DATA_ACCESSIBLE_PATHS")} {
-		for _, part := range strings.Split(v, ":") {
-			if part == "" || !filepath.IsAbs(part) {
-				continue
-			}
-			cleaned := filepath.Clean(part)
-			if !seen[cleaned] {
-				seen[cleaned] = true
-				paths = append(paths, cleaned)
-			}
+	for _, part := range parts {
+		if !filepath.IsAbs(part) {
+			continue
 		}
+		cleaned := filepath.Clean(part)
+		if applicationPath(cleaned) || seen[cleaned] {
+			continue
+		}
+		seen[cleaned] = true
+		paths = append(paths, cleaned)
 	}
 	if dev && len(paths) == 0 {
 		projectDownloads, _ := filepath.Abs("./downloads")
 		paths = append(paths, projectDownloads)
 	}
-	return paths
+	return paths, nil
+}
+
+func locationAllowed(path string, roots []string) bool {
+	for _, root := range roots {
+		if path == root {
+			return true
+		}
+	}
+	return false
+}
+
+func applicationPath(path string) bool {
+	for _, part := range strings.Split(path, string(filepath.Separator)) {
+		switch part {
+		case "@appshare", "@appdata", "@appconf", "@apphome", "@appcenter":
+			return true
+		}
+	}
+	for _, root := range strings.Split(os.Getenv("TRIM_DATA_SHARE_PATHS")+":"+os.Getenv("QUARKDRIVE_DOWNLOAD_DIR"), ":") {
+		if filepath.IsAbs(root) && (path == filepath.Clean(root) || strings.HasPrefix(path, filepath.Clean(root)+string(filepath.Separator))) {
+			return true
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != path {
+		return applicationPath(resolved)
+	}
+	return false
 }

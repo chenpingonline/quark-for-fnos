@@ -1,8 +1,8 @@
-import { TrimApp } from '../vendor/trim-web-app.js';
+import { getHost } from './fnos-host.js';
 
 // Official bridge is bundled locally; no CDN or parent-window probing.
 try {
-  await window.QuarkDriveTheme.connectHost(new TrimApp());
+  await window.QuarkDriveTheme.connectHost(getHost());
 } catch (_) {
   window.QuarkDriveTheme.apply();
 }

@@ -1,5 +1,5 @@
 appname=quarkdrive
-version=0.1.17
+version=0.1.24
 display_name=QuarkDrive
 desc=飞牛 NAS 原生夸克网盘个人及分享下载器（实验性版本）
 source=thirdparty
@@ -11,5 +11,5 @@ desktop_applaunchname=quarkdrive.main
 ctl_stop=true
 checkport=false
 disable_authorization_path=false
-changelog=修复清理NAS文件时父目录不可列出导致的permission denied，保留删除权限与路径安全校验；精简分享下载说明
+changelog=修复覆盖升级后旧账号密钥、应用状态和上传缓存权限不兼容导致的启动失败，保留原有数据
 os_min_version=1.1.3100

@@ -173,8 +173,9 @@ func (e *Engine) start() {
 	}
 	e.booted = true
 	e.mu.Unlock()
+	e.pruneUploadCache()
 	for _, t := range e.store.snapshot().Tasks {
-		if t.Status != "COMPLETED" && t.Status != "PAUSED" && t.Status != "CANCELLED" {
+		if t.Status != "COMPLETED" && t.Status != "PAUSED" && t.Status != "CANCELLED" && !(t.Kind == "upload" && t.Status == "FAILED") {
 			e.launch(t.ID)
 		}
 	}
@@ -270,6 +271,10 @@ func (e *Engine) run(ctx context.Context, id string) {
 			return
 		}
 		_ = e.store.setTask(id, func(t *Task) { t.Status = "FAILED"; t.Message = err.Error(); t.Speed = 0; t.Attempts++ })
+	}
+	if t.Kind == "upload" {
+		e.runUpload(ctx, t, fail)
+		return
 	}
 	if e.store.snapshot().Settings.DownloadDir == "" && t.Destination == "" {
 		fail(errors.New("请先设置并授权 NAS 下载目录"))
@@ -461,33 +466,24 @@ func (e *Engine) download(ctx context.Context, t *Task) error {
 	if root == "" {
 		root = settings.DownloadDir
 	}
-	target, err := checkDirectory(root, t.Relative)
+	files, err := openDownloadFiles(root, t.Relative, t.ID)
 	if err != nil {
 		return err
 	}
-	// A crash between atomic publication and writing COMPLETED must not turn a
-	// successfully delivered file into a false error on restart.
-	if _, statErr := os.Lstat(target); statErr == nil && t.SHA256 != "" {
-		actual, hashErr := sha256File(target)
-		if hashErr != nil {
+	defer files.Close()
+	if t.SHA256 != "" {
+		actual, hashErr := files.ExistingDigest()
+		if hashErr == nil {
+			if actual == t.SHA256 {
+				return nil
+			}
+			return errors.New("目标文件存在，但与任务 SHA256 不匹配，拒绝覆盖")
+		}
+		if !os.IsNotExist(hashErr) {
 			return hashErr
 		}
-		if actual == t.SHA256 {
-			return nil
-		}
-		return errors.New("目标文件存在，但与任务 SHA256 不匹配，拒绝覆盖")
 	}
-	dir := filepath.Dir(target)
-	if err = os.MkdirAll(dir, 0750); err != nil {
-		return err
-	}
-	if _, err = checkDirectory(root, t.Relative); err != nil {
-		return err
-	}
-	stat, _ := os.Stat(dir)
-	if stat == nil || !stat.IsDir() {
-		return errors.New("目录不可用")
-	}
+	dir := root
 	free, err := diskFree(dir)
 	if err != nil {
 		return err
@@ -503,25 +499,22 @@ func (e *Engine) download(ctx context.Context, t *Task) error {
 	if err != nil {
 		return err
 	}
-	tempDir := filepath.Join(root, ".quarkdrive-part")
-	if err = os.MkdirAll(tempDir, 0700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(tempDir, t.ID+".part")
-	if _, statErr := os.Stat(tmp); os.IsNotExist(statErr) && t.Downloaded > 0 { // lost temp file => invalidate all chunk checkpoints
-		_ = e.store.setTask(t.ID, func(x *Task) {
-			x.Downloaded = 0
-			for i := range x.Chunks {
-				x.Chunks[i].Done = false
-			}
-		})
-		t = e.store.task(t.ID)
-	}
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_RDWR, 0600)
+	f, created, err := files.OpenPartial()
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if created && t.Downloaded > 0 {
+		if err := e.store.setTask(t.ID, func(x *Task) {
+			x.Downloaded = 0
+			for i := range x.Chunks {
+				x.Chunks[i].Done = false
+			}
+		}); err != nil {
+			return err
+		}
+		t = e.store.task(t.ID)
+	}
 	if t.Size < 0 {
 		return errors.New("文件大小不合法")
 	}
@@ -575,7 +568,7 @@ func (e *Engine) download(ctx context.Context, t *Task) error {
 	}
 	t = e.store.task(t.ID)
 	if t.Size == 0 {
-		return e.publishVerified(f, t.ID, tmp, target)
+		return e.publishVerified(f, t.ID, files)
 	}
 	if !rangeOK {
 		// No resumable Range support: discard old checkpoints and download a full object from offset zero.
@@ -588,7 +581,7 @@ func (e *Engine) download(ctx context.Context, t *Task) error {
 		if err = e.downloadSequential(ctx, url, f, t.ID, t.Size, settings.LimitMiB); err != nil {
 			return err
 		}
-		return e.publishVerified(f, t.ID, tmp, target)
+		return e.publishVerified(f, t.ID, files)
 	}
 
 	_ = e.store.setTask(t.ID, func(t *Task) { t.Status = "DOWNLOADING" })
@@ -709,7 +702,7 @@ func (e *Engine) download(ctx context.Context, t *Task) error {
 		return first
 	}
 	_ = e.store.setTask(t.ID, func(t *Task) { t.Status = "VERIFYING"; t.Speed = 0 })
-	return e.publishVerified(f, t.ID, tmp, target)
+	return e.publishVerified(f, t.ID, files)
 }
 
 func sha256RangeFile(f *os.File, start, length int64) (string, error) {
@@ -726,45 +719,22 @@ func sha256RangeFile(f *os.File, start, length int64) (string, error) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
-func (e *Engine) publishVerified(f *os.File, id, tmp, target string) error {
+func (e *Engine) publishVerified(f *os.File, id string, files *downloadFiles) error {
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	digest, err := sha256File(tmp)
+	stat, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	digest, err := sha256RangeFile(f, 0, stat.Size())
 	if err != nil {
 		return err
 	}
 	if err = e.store.setTask(id, func(t *Task) { t.SHA256 = digest; t.Status = "VERIFYING"; t.Speed = 0 }); err != nil {
 		return err
 	}
-	return finishFile(f, tmp, target)
-}
-func finishFile(f *os.File, tmp, target string) error {
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(target); err == nil { // default safety: never overwrite users' existing files
-		return errors.New("目标文件已存在，未覆盖；请更换目录或重命名")
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	// Hard-link creates the destination only if it does not exist. Unlike
-	// Rename, it cannot replace a file written concurrently by another process.
-	if err := os.Link(tmp, target); err != nil {
-		return err
-	}
-	if err := os.Remove(tmp); err != nil {
-		return err
-	}
-	dir, e := os.Open(filepath.Dir(target))
-	if e == nil {
-		_ = dir.Sync()
-		_ = dir.Close()
-	}
-	return nil
+	return files.Publish(f)
 }
 func sha256File(path string) (string, error) {
 	f, e := os.Open(path)
@@ -939,14 +909,17 @@ func (e *Engine) speedLoop(ctx context.Context, id string, meter *transferMeter)
 			now := time.Now()
 			received := meter.bytes.Load()
 			rate := int64(0)
-			if task.Status == "DOWNLOADING" {
+			if task.Status == "DOWNLOADING" || task.Status == "UPLOADING" {
 				rate = window.sample(now, received)
 			} else {
 				window.reset(now, received)
 			}
 			_ = e.store.setTask(id, func(task *Task) {
-				if task.Status == "DOWNLOADING" {
+				if task.Status == "DOWNLOADING" || task.Status == "UPLOADING" {
 					task.Speed = rate
+					if task.Status == "UPLOADING" {
+						task.Downloaded = min(task.Size, received)
+					}
 				} else {
 					task.Speed = 0
 				}

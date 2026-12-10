@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / 'packaging/fnos'
 HOOKS = ['main', 'install_init', 'install_callback', 'upgrade_init', 'upgrade_callback',
-         'uninstall_init', 'uninstall_callback', 'config_init', 'config_callback']
+         'uninstall_init', 'uninstall_callback', 'config_init', 'config_callback', 'service']
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -36,7 +36,7 @@ def contracts(m, privilege, resource, ui):
     assert m['platform'] in ['x86', 'arm'], 'Native binaries need architecture-specific packages'
     assert m['os_min_version'] == '1.1.3100', 'Unified gateway minimum OS contract missing'
     assert m['source'] == 'thirdparty' and m['ctl_stop'] == 'true' and m['checkport'] == 'false'
-    assert privilege['defaults']['run-as'] == 'package'
+    assert privilege['defaults']['run-as'] == 'root' # lifecycle only; main drops Web service privileges
     assert privilege['username'] == privilege['groupname'] == 'quarkdrive'
     assert [x['name'] for x in resource['data-share']['shares']] == ['quarkdrive/downloads']
     entry = ui['.url'][m['desktop_applaunchname']]
@@ -108,6 +108,10 @@ def package(path, tool=None):
         arch = 'amd64' if m['platform'] == 'x86' else 'arm64'
         assert binary[:6] == b'\x7fELF\x02\x01' and machine == (62 if arch == 'amd64' else 183)
         assert entries['bin/quarkdrive'].mode & 0o111
+        updater = read(app, entries, 'bin/quarkdrive-updater')
+        assert updater == (ROOT / 'build/bin' / ('quarkdrive-updater-' + arch)).read_bytes()
+        assert updater[:6] == b'\x7fELF\x02\x01' and struct.unpack('<H', updater[18:20])[0] == machine
+        assert entries['bin/quarkdrive-updater'].mode & 0o111
         assert binary == (ROOT / 'build/bin' / ('quarkdrive-' + arch)).read_bytes()
         assert m['version'].encode() in binary, 'Injected binary version marker missing'
         web = {}

@@ -11,7 +11,7 @@
       const countBefore = files.size;
       total = Math.max(0, Number(result.total) || 0);
       for (const file of batch) files.set(file.id, file);
-      onProgress(files.size, total);
+      onProgress(files.size, total, [...files.values()]);
       if (total > 0 && files.size >= total) return [...files.values()];
       if (!batch.length) {
         if (total > files.size) throw Error('目录内容发生变化，未能读取完整列表，请重新加载');

@@ -34,7 +34,7 @@
 #page-drive .file-toolbar{align-items:stretch;justify-content:flex-start;gap:10px;margin-top:2px}#page-drive .toolbar-right{order:-1;justify-content:flex-start;width:100%;gap:10px}#page-drive .toolbar-left{width:100%;justify-content:flex-start}#page-drive .input-search{min-width:260px}#page-drive .input-search input{width:260px}#page-drive .toolbar-right .btn.primary{margin-left:2px}#page-drive .file-table,#page-share .share-table{flex:1;min-height:0;max-height:none}#page-drive .file-footer,#page-share .file-footer{position:sticky;bottom:0;z-index:2;background:var(--bg);padding:10px 0 6px;margin-top:auto;border-top:1px solid color-mix(in srgb,var(--border) 80%, transparent);backdrop-filter:saturate(140%) blur(6px)}#page-drive .selection-toolbar,#page-share .selection-toolbar{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 10px;box-shadow:var(--shadow)}#page-drive .pagination,#page-share .pagination{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:5px 8px;box-shadow:var(--shadow)}#page-drive .tablewrap,#page-share .tablewrap{margin-bottom:2px}@media(max-width:1150px){#page-drive .input-search{min-width:200px}#page-drive .input-search input{width:200px}#page-drive .toolbar-right{flex-wrap:wrap}}@media(max-width:550px){#page-drive .toolbar-right{order:0}#page-drive .file-footer,#page-share .file-footer{position:static;padding-top:8px;border-top:0;backdrop-filter:none}#page-drive .selection-toolbar,#page-share .selection-toolbar,#page-drive .pagination,#page-share .pagination{width:100%;justify-content:space-between}}
 
 /* v0.1.7 — Always surface download failure reasons at the task row. */
-.task-error{display:block;color:var(--red);font-size:11px;line-height:1.6;white-space:normal;overflow-wrap:anywhere;max-width:540px;margin-top:4px}.task-table td:nth-child(2){min-width:230px}.task-table .task-cell{align-items:flex-start}
+.task-error{display:block;color:var(--red);font-size:11px;line-height:1.6;white-space:normal;overflow-wrap:anywhere;max-width:540px;margin-top:4px}.task-table td:nth-child(2){min-width:230px}.task-table .task-cell{align-items:center}
 
 /* Usability: readable content, responsive settings, and actionable empty states. */
 :root{--muted:#657791}
@@ -126,7 +126,7 @@ th{font-size:12px;padding:11px 12px}td{height:46px;padding:9px 12px;border-top:0
 
 
 .tab span{display:inline-block;background:var(--surface-hover);border-radius:5px;padding:1px 5px;margin-left:4px;min-width:20px;text-align:center}
-.task-table td{height:62px;border-bottom:1px solid color-mix(in srgb,var(--border) 40%,transparent)}
+.task-table td{height:42px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid color-mix(in srgb,var(--border) 40%,transparent)}
 .task-actions{min-height:30px;min-width:65px}.task-actions .icon-btn{width:30px;height:30px;border-color:transparent;background:transparent}
 .task-actions .icon-btn:hover{background:var(--surface-hover)}
 .overlay{background:rgba(0,0,0,.65)}
@@ -244,3 +244,55 @@ th{font-size:12px;padding:11px 12px}td{height:46px;padding:9px 12px;border-top:0
 .membership-badge{display:inline-block;font-size:12px;color:var(--muted)}
 .membership-icon{display:block;height:20px;width:auto;flex:none}.membership-icon.member-vip{height:32px;width:32px;margin-block:-6px}
 .account-detail .account-capacity{font-size:12px;margin:12px 0 16px}
+
+.mutation-list{max-height:240px;overflow:auto;padding-left:22px;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.mutation-list li{margin:6px 0}#upload-files{max-width:100%;font-size:13px}#upload-progress{width:100%;accent-color:var(--blue)}#upload-status{font-size:13px;overflow-wrap:anywhere}
+
+/* Authorized directory menus share the app theme instead of OS select chrome. */
+.location-picker{position:relative;min-width:0;flex:1}
+.location-trigger{width:100%;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.location-trigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.location-trigger svg{width:16px;height:16px;flex-shrink:0}
+.location-trigger:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.location-trigger:disabled{cursor:default;color:var(--muted)}
+.location-options{position:absolute;z-index:10;top:calc(100% + 6px);left:0;right:0;max-height:190px;overflow:auto;padding:5px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px #0002}
+.location-options button{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px;text-align:left;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.location-options button span{font-size:12px;color:var(--muted)}
+.location-options button:hover,.location-options button:focus-visible,.location-options button[aria-selected="true"]{background:var(--surface-hover);outline:none}
+.authorization-link{padding:0;border:0;background:transparent;color:var(--blue);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.authorization-link:disabled{opacity:.6;cursor:wait}
+.location-authorization .authorization-link{margin-left:8px}
+.location-authorization{margin-top:8px}
+.download-dialog .location-trigger{min-height:44px}
+.location-trigger svg{transform:rotate(90deg)}
+.download-dialog .location-trigger>span{margin-bottom:0}
+
+.upload-dialog{width:min(94vw,520px)}.upload-dropzone{width:100%;display:flex;align-items:center;flex-direction:column;gap:10px;padding:30px 16px;background:var(--surface-soft);border:1px dashed var(--border);border-radius:12px;cursor:pointer;color:var(--text);transition:background .15s,border-color .15s}.upload-dropzone:hover,.upload-dropzone.drag-over{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 6%,var(--surface))}.upload-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:color-mix(in srgb,var(--blue) 10%,transparent);color:var(--blue)}.upload-symbol svg{width:26px;height:26px}.upload-dropzone strong{font-size:14px;font-weight:500}.upload-dropzone>span:last-child{font-size:12px;color:var(--muted)}.upload-selection-heading{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted);margin:18px 0 6px}.upload-file-list{list-style:none;margin:0;padding:0;max-height:210px;overflow:auto}.upload-file-list li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}.upload-file-list li>div{flex:1;min-width:0}.upload-file-list strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}.upload-file-list small{display:block;color:var(--muted);font-size:11px;margin-top:4px}.upload-help{margin:16px 0 6px}.task-direction{display:inline-flex;align-items:center;flex:none;gap:3px;color:var(--muted);font-size:11px;white-space:nowrap}.task-direction svg{width:12px;height:12px}.status.UPLOADING,.status.RECEIVING{color:var(--blue)}
+
+.download-dialog .directory-tools{display:flex;align-items:center;gap:16px;margin:10px 0 14px;font-size:12px}
+.download-dialog .directory-tools .authorization-link{text-decoration:none}
+.download-dialog .directory-tools .authorization-link:hover{text-decoration:underline}
+
+#download-modal .download-dialog{width:min(100%,560px);padding:28px}
+#download-modal .download-heading{display:flex;align-items:baseline;gap:14px;padding-right:28px;margin-bottom:24px}
+#download-modal .download-heading h2,#download-modal .download-heading p{margin:0}
+#download-modal .setting-field{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:12px;margin:0}
+#download-modal .setting-field>span{margin:0;white-space:nowrap;font-weight:500}
+#download-modal .location-trigger{min-height:38px;padding:8px 10px}
+#download-modal .download-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:22px}
+#download-modal .directory-tools{margin:0;gap:14px}
+#download-modal .dialog-actions{padding:0;margin-left:auto}
+@media(max-width:420px){#download-modal .download-dialog{padding:22px 18px}#download-modal .download-heading{gap:10px}#download-modal .download-footer{gap:10px}#download-modal .directory-tools{gap:10px}}
+
+.task-title-line{display:flex;align-items:center;gap:8px;min-width:0;line-height:20px}.task-title-line .task-name{display:block;min-width:0;flex:0 1 auto;line-height:20px}.task-table .task-cell>.minzero{min-width:0;overflow:hidden}.task-table .task-error{margin-top:1px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task-table .task-actions{min-height:30px}
+.task-table table{table-layout:fixed;min-width:800px}.task-table th:nth-child(3){width:90px}.task-table th:nth-child(4){width:24%}.task-table th:nth-child(5){width:90px}.task-table th:nth-child(6){width:100px}.task-table th:nth-child(7){width:80px}.task-table td:nth-child(3),.task-table td:nth-child(5){white-space:nowrap}.task-table .task-cell{min-width:0}.task-table .task-cell>.minzero{flex:1}.task-table .task-error{max-width:100%}
+
+/* Bounded file rows keep virtual scrolling geometry stable in either theme. */
+.file-table tbody tr:not(.virtual-spacer),.share-table tbody tr:not(.virtual-spacer){height:52px}
+.file-table tbody td,.share-table tbody td{height:52px;padding-top:8px;padding-bottom:8px}
+.virtual-spacer td{padding:0!important;border:0!important;line-height:0;background:transparent!important}
+.load-status:empty{display:none}.load-status{font-size:12px;color:var(--text-soft)}
+.connection-banner{padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--orange-soft);color:var(--text);font-size:13px}
+#task-more{display:block;margin:14px auto}.task-table .th-actions{width:110px}.task-table th:nth-child(7){width:110px}
+
+.app-update-panel{margin-top:24px;padding-top:20px;border-top:1px solid var(--border)}
+.update-toolbar,.update-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.update-toolbar{justify-content:space-between}.app-update-panel p{overflow-wrap:anywhere}.update-actions{margin-top:16px}.update-actions a{text-decoration:none}.app-update-panel progress{width:100%;height:8px}.app-update-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;max-height:280px;overflow:auto}.update-confirm{color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px;width:min(440px,calc(100vw - 40px));box-sizing:border-box}.update-confirm::backdrop{background:rgba(0,0,0,.4)}.update-confirm h2{font-size:18px}.update-confirm p{line-height:1.7}.update-confirm .update-actions{justify-content:flex-end}

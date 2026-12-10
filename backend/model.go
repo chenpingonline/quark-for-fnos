@@ -46,6 +46,9 @@ type Chunk struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 type Task struct {
+	UploadParent   string    `json:"upload_parent,omitempty"`
+	UploadMD5      string    `json:"upload_md5,omitempty"`
+	UploadSHA1     string    `json:"upload_sha1,omitempty"`
 	ID             string    `json:"id"`
 	Kind           string    `json:"kind"`
 	Name           string    `json:"name"`

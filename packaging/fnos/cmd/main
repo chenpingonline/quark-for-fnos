@@ -1,67 +1,104 @@
 #!/bin/sh
+# Only lifecycle preparation is privileged. The Web/download service runs as
+# the original package account; the updater has a separate, narrow Unix API.
 set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 umask 077
 APP="${TRIM_APPDEST:?missing TRIM_APPDEST}"
-VAR="${TRIM_PKGVAR:?missing TRIM_PKGVAR}"
-PID="$VAR/quarkdrive.pid"
-LOG="$VAR/quarkdrive.log"
-BIN="$APP/bin/quarkdrive"
-SOCKET="$APP/app.sock"
-# TRIM_APPDEST may be a symlink; /proc reports the resolved executable path.
-REAL_BIN=$(readlink -f "$BIN" 2>/dev/null || printf '%s' "$BIN")
-fail() { printf '%s\n' "$1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; exit 1; }
-check() {
-  [ -f "$PID" ] || return 1
-  id=$(cat "$PID" 2>/dev/null) || return 1
-  case "$id" in *[!0-9]*|'') return 1;; esac
-  kill -0 "$id" 2>/dev/null || return 1
-  [ -r "/proc/$id/exe" ] || return 1
-  exe=$(readlink "/proc/$id/exe" 2>/dev/null || true)
-  [ "$exe" = "$REAL_BIN" ] || [ "$exe" = "$REAL_BIN (deleted)" ]
-}
-case "${1:-}" in
-start)
-  mkdir -p "$VAR"
-  if check; then exit 0; fi
-  test -x "$BIN" || { echo 'QuarkDrive binary not found' > "${TRIM_TEMP_LOGFILE:-/dev/null}"; exit 1; }
-  SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
-  DOWNLOAD_DIR="${SHARE_PATHS%%:*}"
-  if [ -z "$DOWNLOAD_DIR" ]; then
-    fail 'fnOS data-share paths are unavailable; check application resource grants'
+VAR=$(readlink -f "${TRIM_PKGVAR:?missing TRIM_PKGVAR}")
+SERVICE="/var/apps/quarkdrive/cmd/service"
+[ "$(id -u)" = 0 ] || { echo 'Root lifecycle setup is required' >&2; exit 1; }
+case "${1:-}" in start|stop|status) ;; *) exit 1;; esac
+
+prepare_data() (
+  # Seal each app-owned parent before inspecting or changing its children.
+  # Never follow a link into another app or repair a shared inode.
+  DATA="$VAR/data"
+  CACHE="$DATA/upload-cache"
+  sealed_var= sealed_data= sealed_cache=
+  release_data() {
+    result=$?
+    if [ "$sealed_cache" ]; then chown -h quarkdrive:quarkdrive "$CACHE" || result=1; fi
+    if [ "$sealed_data" ]; then chown -h quarkdrive:quarkdrive "$DATA" || result=1; fi
+    if [ "$sealed_var" ]; then chown -h quarkdrive:quarkdrive "$VAR" || result=1; fi
+    if [ "$result" -ne 0 ]; then
+      printf '%s\n' "无法修复 QuarkDrive 数据目录权限：$repair_path" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    fi
+    exit "$result"
+  }
+  repair_path="$VAR"
+  trap release_data EXIT
+  seal_dir() {
+    repair_path="$1"
+    test ! -L "$1"
+    test -d "$1"
+    case "$1" in
+      "$VAR") sealed_var=1 ;;
+      "$DATA") sealed_data=1 ;;
+      "$CACHE") sealed_cache=1 ;;
+    esac
+    chown -h root:root "$1"
+    chmod 700 "$1"
+  }
+  repair_file() {
+    repair_path="$1"
+    if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 0; fi
+    test ! -L "$1"
+    test -f "$1"
+    test "$(stat -c %h "$1")" = 1
+    chmod 600 "$1"
+    chown -h quarkdrive:quarkdrive "$1"
+  }
+  seal_dir "$VAR"
+  if [ -e "$DATA" ] || [ -L "$DATA" ]; then
+    seal_dir "$DATA"
+    repair_file "$DATA/credential.key"
+    repair_file "$DATA/state.json"
+    if [ -e "$CACHE" ] || [ -L "$CACHE" ]; then
+      seal_dir "$CACHE"
+      for file in "$CACHE"/*.bin; do repair_file "$file"; done
+    fi
   fi
-  # Resources are provisioned by fnOS, not created by the application with root permissions.
-  if [ ! -d "$DOWNLOAD_DIR" ] || [ ! -w "$DOWNLOAD_DIR" ]; then
-    echo "Missing or unwritable fnOS data-share directory: $DOWNLOAD_DIR" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-    exit 1
-  fi
-  unset QUARKDRIVE_DEV
-  export QUARKDRIVE_DATA_DIR="$VAR/data"
-  export QUARKDRIVE_WEB_DIR="$APP/www"
-  export QUARKDRIVE_SOCKET="$SOCKET"
-  export QUARKDRIVE_DOWNLOAD_DIR="$DOWNLOAD_DIR"
-  cd "$APP"
-  nohup "$BIN" >> "$LOG" 2>&1 &
-  echo "$!" > "$PID"
-  i=0
-  while [ "$i" -lt 10 ]; do
-    if check && [ -S "$SOCKET" ]; then exit 0; fi
-    if ! kill -0 "$(cat "$PID")" 2>/dev/null; then break; fi
-    sleep 1; i=$((i+1))
+)
+
+start_updater() {
+  # Never execute a package-user-writable updater as root.
+  UPDATER=$(readlink -f "$APP/bin/quarkdrive-updater") || return 1
+  test -f "$UPDATER" || return 1
+  test -x "$UPDATER" || return 1
+  # Check every resolved parent, not only the executable inode: a writable
+  # directory would let the package account replace a root-owned binary.
+  SAFE_PATH="$UPDATER"
+  while :; do
+    test "$(stat -c %u "$SAFE_PATH")" = 0 || return 1
+    MODE=$(stat -c %a "$SAFE_PATH") || return 1
+    test "$((0$MODE & 022))" = 0 || return 1
+    [ "$SAFE_PATH" != / ] || break
+    SAFE_PATH=$(dirname "$SAFE_PATH")
   done
-  if check; then kill -TERM "$(cat "$PID")" 2>/dev/null || true; fi
-  rm -f "$PID"
-  fail 'QuarkDrive socket did not become ready; inspect application log'
-  ;;
-stop)
-  if check; then
-    id=$(cat "$PID")
-    kill -TERM "$id" 2>/dev/null || true
-    i=0
-    while [ "$i" -lt 20 ] && check; do sleep 1; i=$((i+1)); done
-    if check; then kill -KILL "$id" 2>/dev/null || true; fi
+  if ! /usr/bin/systemctl is-active --quiet quarkdrive-updater.service; then
+    /usr/bin/systemd-run --quiet --collect --unit=quarkdrive-updater \
+      --property=Type=exec --property=UMask=0077 --property=Restart=on-failure \
+      -- "$UPDATER"
   fi
-  rm -f "$PID" "$SOCKET"
-  ;;
-status) check && exit 0 || exit 3;;
-*) echo "unsupported action: ${1:-missing}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; exit 1;;
-esac
+}
+
+if [ "$1" = start ]; then
+  # Package resources belong to root in root lifecycle mode. A socket link is
+  # installed by root; the package process writes only its persistent area.
+  if ! runuser -u quarkdrive -- "$SERVICE" status; then
+    prepare_data
+  fi
+  ln -sfn "$VAR/quarkdrive.sock" "$APP/app.sock"
+  runuser -u quarkdrive -- "$SERVICE" start
+  if ! start_updater; then
+    echo 'QuarkDrive 已启动，应用内升级服务不可用。可在飞牛应用中心手动更新。' >&2
+  fi
+  exit 0
+fi
+if [ "$1" = stop ]; then
+  # The independent quarkdrive-update-worker unit must survive this stop.
+  /usr/bin/systemctl stop quarkdrive-updater.service || true
+fi
+exec runuser -u quarkdrive -- "$SERVICE" "$1"
